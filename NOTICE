@@ -1,0 +1,11 @@
+Parts of this project are adapted from rag-evaluation-dashboard
+(https://github.com/piterramon33/rag-evaluation-dashboard, MIT License, same author):
+
+- src/llm_router/judge.py      <- rageval/judge.py (verdict scale, statuses, prompt versioning, error handling)
+- src/llm_router/pricing.py    <- rageval/pricing.py (cost from recorded usage; unpriced = unknown, never free)
+- src/llm_router/store.py      <- rageval/store.py (SQLite runs + per-question rows)
+- src/llm_router/gate.py       <- rageval/gate.py (floors, max_drop, limits, Markdown report)
+- src/llm_router/golden.py     <- rageval/golden.py (JSONL loader, golden hash, key-fact matcher)
+
+They were copied rather than imported because rageval's golden set, judge rubric and gate
+metric list are specific to retrieval-augmented QA.
