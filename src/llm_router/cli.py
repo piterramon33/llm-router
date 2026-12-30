@@ -44,6 +44,32 @@ from .store import DEFAULT_DB_PATH, Store
 DEFAULT_POLICIES = ",".join(POLICY_NAMES)
 
 
+SECRET_ENV_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_COMPAT_API_KEY", "OPENAI_COMPAT_BASE_URL")
+
+
+def load_windows_user_env(keys: tuple[str, ...] = SECRET_ENV_KEYS) -> None:
+    """Copy missing keys from the Windows user environment (HKCU\\Environment) into this
+    process. A process started through WMI does not inherit the caller's environment, so a
+    key set as a user variable would otherwise be invisible. Values are never printed."""
+    if sys.platform != "win32":
+        return
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as handle:
+            for key in keys:
+                if key in os.environ:
+                    continue
+                try:
+                    value, _ = winreg.QueryValueEx(handle, key)
+                except FileNotFoundError:
+                    continue
+                if value:
+                    os.environ[key] = str(value)
+    except OSError:
+        return
+
+
 def load_dotenv(path: Path = Path(".env")) -> None:
     """Read KEY=VALUE lines into the process environment without overriding what is already
     set (a Windows user environment variable wins). Values are never printed."""
@@ -145,6 +171,7 @@ def cmd_estimate(args: argparse.Namespace) -> int:
 # --- run -----------------------------------------------------------------------------------
 
 def cmd_run(args: argparse.Namespace) -> int:
+    load_windows_user_env()
     load_dotenv()
     profile = load_profile(args.profile, Path(args.models))
     items, chosen = _items_for(args)

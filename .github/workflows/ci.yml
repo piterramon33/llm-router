@@ -26,3 +26,7 @@ jobs:
         run: ruff check .
       - name: Test
         run: pytest
+      - name: Simulated dev run (fake client, no network, no cost)
+        run: llm-router run --profile fake --split dev --label ci --quiet
+      - name: Regression gate against data/baseline.json
+        run: llm-router gate --label ci
