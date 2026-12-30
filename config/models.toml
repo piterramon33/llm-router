@@ -1,0 +1,66 @@
+# Model tiers for each profile. Prices live in src/llm_router/pricing.py (checked 2026-12-29
+# against https://platform.claude.com/docs/en/about-claude/pricing).
+#
+# Effort is set explicitly: on Haiku 5.5, Sonnet 5.6 and Opus 5.6 thinking cannot be turned
+# off, is billed as output, and its default effort is "medium".
+
+[profiles.claude]
+provider = "anthropic"
+
+[profiles.claude.tiers.cheap]
+model = "claude-haiku-5-5"
+effort = "medium"
+max_tokens = 8000
+
+[profiles.claude.tiers.strong]
+model = "claude-sonnet-5-6"
+effort = "medium"
+max_tokens = 8000
+
+# Extra reference point: the strong model at low effort, the simpler alternative to a
+# two-model setup.
+[profiles.claude.tiers.strong_low]
+model = "claude-sonnet-5-6"
+effort = "low"
+max_tokens = 8000
+
+# The cascade's reviewer: the cheap model, checking its own draft.
+[profiles.claude.self_check]
+model = "claude-haiku-5-5"
+effort = "low"
+max_tokens = 3000
+
+# The evaluation judge: neither tier under test.
+[profiles.claude.judge]
+model = "claude-opus-5-6"
+effort = "medium"
+max_tokens = 4000
+
+# Offline simulation used by tests, CI and the local demo. No network, no cost.
+[profiles.fake]
+provider = "fake"
+
+[profiles.fake.tiers.cheap]
+model = "fake-cheap"
+effort = "medium"
+max_tokens = 8000
+
+[profiles.fake.tiers.strong]
+model = "fake-strong"
+effort = "medium"
+max_tokens = 8000
+
+[profiles.fake.tiers.strong_low]
+model = "fake-strong"
+effort = "low"
+max_tokens = 8000
+
+[profiles.fake.self_check]
+model = "fake-cheap"
+effort = "low"
+max_tokens = 3000
+
+[profiles.fake.judge]
+model = "fake-judge"
+effort = "medium"
+max_tokens = 4000

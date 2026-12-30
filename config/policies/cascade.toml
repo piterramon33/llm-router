@@ -1,0 +1,9 @@
+# Cascade: the cheap tier answers, the cheap model reviews its own draft against the
+# handbook, and the question goes to the strong tier when the review says "escalate" or
+# the draft call failed. The review never sees the reference answer.
+
+check_tier = "self_check"
+# Draft statuses that escalate without a review.
+escalate_on_status = ["refused", "truncated", "error"]
+# What to do when the review call itself fails: "escalate" (safe) or "keep".
+on_check_failure = "escalate"

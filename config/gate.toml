@@ -1,0 +1,27 @@
+# Regression gate for `llm-router gate`. A run must clear every check below to pass.
+#
+# CI runs it on the simulated (fake-client) dev run, so it guards the routing code, the cost
+# accounting and the policies' wiring, not the real models. The floors sit a few points under
+# the committed simulated baseline (data/baseline.json); they are ratchets, not targets.
+
+[floors]
+"always-strong.quality" = 0.85
+"cascade.quality" = 0.80
+"heuristic.quality" = 0.75
+"classifier.quality" = 0.75
+"cascade.share_cheap" = 0.30
+
+[ceilings]
+# Routing is only worth it if it saves money against always using the strong model.
+"cascade.cost_vs_strong" = 0.75
+"heuristic.cost_vs_strong" = 0.90
+"classifier.cost_vs_strong" = 0.90
+
+# A policy's quality or pass rate must not fall more than this far (absolute) below the
+# committed baseline. `default` covers every policy's quality and pass_rate.
+[max_drop]
+default = 0.03
+
+[limits]
+max_answer_errors = 0
+max_judge_failures = 0

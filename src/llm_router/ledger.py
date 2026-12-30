@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -126,28 +127,43 @@ class Ledger:
 
 
 class Budget:
-    """A hard spending cap. ``spent`` starts from what the ledger already billed under the tag,
-    so resuming a run keeps counting against the same cap."""
+    """A hard spending cap, safe to share between threads.
+
+    ``spent`` starts from what the ledger already billed under the tag, so resuming a run keeps
+    counting against the same cap. Calls in flight hold their worst-case reserve until they
+    settle, so parallel calls cannot jointly pass the cap either.
+    """
 
     def __init__(self, cap_usd: float, spent_usd: float = 0.0) -> None:
         if cap_usd < 0:
             raise ValueError("The cap must be zero or more.")
         self.cap_usd = float(cap_usd)
         self.spent_usd = float(spent_usd)
+        self.reserved_usd = 0.0
+        self._lock = threading.Lock()
 
     @property
     def remaining_usd(self) -> float:
         return self.cap_usd - self.spent_usd
 
-    def check(self, reserve_usd: float) -> None:
-        if self.spent_usd + reserve_usd > self.cap_usd + 1e-12:
-            raise BudgetExceeded(
-                f"Stopped before a call that could cost up to ${reserve_usd:.4f}: "
-                f"${self.spent_usd:.4f} of the ${self.cap_usd:.2f} cap is already spent."
-            )
+    def reserve(self, amount_usd: float) -> None:
+        with self._lock:
+            if self.spent_usd + self.reserved_usd + amount_usd > self.cap_usd + 1e-12:
+                raise BudgetExceeded(
+                    f"Stopped before a call that could cost up to ${amount_usd:.4f}: "
+                    f"${self.spent_usd:.4f} of the ${self.cap_usd:.2f} cap is spent and "
+                    f"${self.reserved_usd:.4f} is held by calls in flight."
+                )
+            self.reserved_usd += amount_usd
 
-    def commit(self, actual_usd: float) -> None:
-        self.spent_usd += actual_usd
+    def settle(self, reserved_usd: float, actual_usd: float) -> None:
+        with self._lock:
+            self.reserved_usd -= reserved_usd
+            self.spent_usd += actual_usd
+
+
+class NotInLedger(BudgetExceeded):
+    """Raised in offline-only mode for a call that was never paid for."""
 
 
 @dataclass
@@ -178,16 +194,18 @@ class Gateway:
         self.offline_only = offline_only
         self.calls_made = 0
         self.calls_cached = 0
+        self._count_lock = threading.Lock()
 
     def call(self, request: Request) -> CallResult:
         key = request.cache_key(self.client.provider)
         hit = self.ledger.get(key)
         if hit is not None:
-            self.calls_cached += 1
+            with self._count_lock:
+                self.calls_cached += 1
             completion, cost = hit
             return CallResult(completion, cost, True, key)
         if self.offline_only:
-            raise BudgetExceeded(
+            raise NotInLedger(
                 f"Call not in the ledger and offline_only is set ({request.purpose}, "
                 f"{request.model})."
             )
@@ -198,14 +216,20 @@ class Gateway:
                 f"Model '{request.model}' has no verified price, so its cost cannot be capped. "
                 "Add it to LLM_ROUTER_PRICES first."
             )
-        self.budget.check(reserve)
-        completion = self.client.complete(request)
+        self.budget.reserve(reserve)
+        try:
+            completion = self.client.complete(request)
+        except BaseException:
+            # Nothing came back, so nothing is known to be billed.
+            self.budget.settle(reserve, 0.0)
+            raise
         cost = cost_usd(completion.model, completion.usage)
         # A served model with no price (an unexpected fallback) is charged at the reserve, so
         # the cap still holds.
         charged = cost if cost is not None else reserve
-        self.budget.commit(charged)
+        self.budget.settle(reserve, charged)
         self.ledger.put(key, self.client.provider, request, completion, cost, self.budget_tag,
                         charged=charged)
-        self.calls_made += 1
+        with self._count_lock:
+            self.calls_made += 1
         return CallResult(completion, cost, False, key)

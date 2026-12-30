@@ -112,7 +112,8 @@ class FakeClient:
                 - TYPE_PENALTY[request.model][item.type]
                 - EFFORT_PENALTY.get(request.effort or "medium", 0.0)
             )
-            correct = _draw(request.model, request.effort or "", item.id) < skill
+            # One draw per (model, question): lower effort only lowers the bar, so it never helps.
+            correct = _draw(request.model, item.id) < skill
             text = item.expected_answer if correct else wrong_answer(item)
             return self._completion(request, text, THINKING["answer"][request.model])
         if request.purpose == "self_check":

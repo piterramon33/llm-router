@@ -1,0 +1,16 @@
+# Rule-based router, written from the question text alone before any model ran.
+# A question goes to the strong tier when its score reaches `threshold`.
+# Each matching rule adds its weight. Tune on the dev split only.
+
+threshold = 2
+
+[weights]
+two_or_more_numbers = 2      # "8 users", "12 days left": likely arithmetic
+money_or_calculation = 1     # how much / cost / refund / charge ...
+number_and_calculation = 1   # both of the above: a calculation over given numbers
+condition = 1                # if / can we / eligible / do we get ...
+long_question = 1            # at least `long_words` words
+dates_or_durations = 1       # days, months, dates, "ago", "left"
+
+[params]
+long_words = 25
