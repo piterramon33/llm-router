@@ -76,6 +76,13 @@ def _decode(row: sqlite3.Row) -> dict[str, Any]:
     return out
 
 
+def _retryable(row: sqlite3.Row) -> bool:
+    if row["status"] == "error":
+        return True
+    grade = json.loads(row["grade_json"]) if row["grade_json"] else {}
+    return (grade or {}).get("status") == "error"
+
+
 class Store:
     def __init__(self, path: Path = DEFAULT_DB_PATH) -> None:
         self.path = Path(path)
@@ -117,9 +124,22 @@ class Store:
             )
 
     def done_keys(self, run_id: str) -> set[tuple[str, str]]:
+        """Rows that are final. A row whose answer or grade failed with a transient error
+        (rate limit, dropped connection) is not final: a resume evaluates it again, and the
+        ledger re-sends only the failed call."""
         with closing(self._connect()) as conn:
-            rows = conn.execute("SELECT policy, item_id FROM results WHERE run_id = ?", (run_id,))
-            return {(r["policy"], r["item_id"]) for r in rows}
+            rows = conn.execute(
+                "SELECT policy, item_id, status, grade_json FROM results WHERE run_id = ?",
+                (run_id,),
+            ).fetchall()
+        return {(r["policy"], r["item_id"]) for r in rows if not _retryable(r)}
+
+    def retryable_count(self, run_id: str) -> int:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT status, grade_json FROM results WHERE run_id = ?", (run_id,)
+            ).fetchall()
+        return sum(1 for r in rows if _retryable(r))
 
     def finish_run(self, run_id: str, *, status: str, summary: dict[str, Any] | None,
                    spent_usd: float, duration_s: float, note: str | None = None) -> None:

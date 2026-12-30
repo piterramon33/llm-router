@@ -93,3 +93,13 @@ def test_cli_offline_end_to_end(tmp_path, monkeypatch):
     assert main(["report", "--label", "t", "--db", db, "--output", str(out)]) == 0
     assert "simulated" in out.read_text(encoding="utf-8")
     assert main(["gate", "--label", "t", "--db", db, "--no-baseline"]) in (0, 1)
+
+
+def test_paid_run_without_a_cap_is_refused(capsys):
+    assert main(["run", "--profile", "claude", "--allow-paid", "--limit", "1"]) == 2
+    assert "--cap" in capsys.readouterr().err
+
+
+def test_per_type_picks_every_question_type(capsys):
+    assert main(["estimate", "--profile", "fake", "--split", "dev", "--per-type", "2"]) == 0
+    assert "8 questions" in capsys.readouterr().out

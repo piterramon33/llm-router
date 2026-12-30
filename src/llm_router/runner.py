@@ -120,8 +120,12 @@ def run_evaluation(
                 future.cancel()
     rows = store.results(run_id)
     complete = len(rows) == len(items) * len(policies)
-    if status == "done" and not complete:
+    retryable = store.retryable_count(run_id)
+    if status == "done" and (not complete or retryable):
         status = "partial"
+        if retryable:
+            note = (f"{retryable} row(s) hit a transient error (answer or judge); resume the "
+                    "run to retry only those calls.")
     summary = summarize(rows, [p.name for p in policies]) if rows else None
     store.finish_run(run_id, status=status, summary=summary,
                      spent_usd=ctx.gateway.budget.spent_usd,

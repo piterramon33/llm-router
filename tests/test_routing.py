@@ -183,3 +183,34 @@ def test_judge_parses_structured_verdicts(items, setup, monkeypatch):
         usage={"input_tokens": 10, "output_tokens": 10}))
     grade = judge.grade(_item(items, "lk-02"), "14 days.")
     assert grade.verdict == "partial" and grade.score == 0.5 and grade.cost_usd > 0
+
+
+def test_transient_errors_are_retried_on_resume(items, ledger, tmp_path):
+    profile = load_profile("fake", ROOT / "config" / "models.toml")
+    store = Store(tmp_path / "runs.db")
+    chosen = items[:4]
+    policies = build_policies(["always-cheap"], ROOT / "config" / "policies")
+    run_id = store.create_run(label="t", profile="fake", split="all", simulated=True,
+                              git_sha=None, golden_hash="h", n_items=4, config={}, cap_usd=100.0)
+
+    class FlakyJudge(FakeClient):
+        def complete(self, request):
+            if request.purpose == "judge" and chosen[0].question not in request.user:
+                return Completion(text="", status="error", model=request.model, error="429")
+            return super().complete(request)
+
+    def run_once(client):
+        gateway = Gateway(client, ledger, Budget(100.0, ledger.spent(run_id)), run_id)
+        ctx = Context(gateway, profile, load_handbook(ROOT / "data" / "handbook.md"))
+        return run_evaluation(items=chosen, policies=policies, ctx=ctx,
+                              judge=LLMJudge(gateway, "fake-judge", "medium"),
+                              store=store, run_id=run_id, workers=1), gateway
+
+    first, _ = run_once(FlakyJudge(items))
+    failed = store.retryable_count(run_id)
+    assert first["status"] == "partial" and failed == 3
+    second, gateway = run_once(FakeClient(items))
+    assert second["status"] == "done" and store.retryable_count(run_id) == 0
+    # Only the failed judge calls were sent again; the answers came from the ledger.
+    assert gateway.calls_made == failed
+    assert all(r["score"] is not None for r in store.results(run_id))

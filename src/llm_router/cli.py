@@ -89,6 +89,16 @@ def _items_for(args: argparse.Namespace):
     items = load_golden(Path(args.golden))
     split = load_split(Path(args.split_file))
     chosen = select(items, split, args.split)
+    per_type = getattr(args, "per_type", None)
+    if per_type:
+        # The first N of each question type, in file order, so a small run covers every type.
+        counts: dict[str, int] = {}
+        picked = []
+        for item in chosen:
+            if counts.get(item.type, 0) < per_type:
+                counts[item.type] = counts.get(item.type, 0) + 1
+                picked.append(item)
+        chosen = picked
     if getattr(args, "limit", None):
         chosen = chosen[: args.limit]
     return items, chosen
@@ -174,7 +184,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     load_windows_user_env()
     load_dotenv()
     profile = load_profile(args.profile, Path(args.models))
-    items, chosen = _items_for(args)
     simulated = profile.provider == "fake"
     if not simulated and not args.allow_paid:
         print("This profile makes paid API calls. Re-run with --allow-paid and a --cap "
@@ -182,17 +191,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
     store = Store(Path(args.db))
     ledger = Ledger(Path(args.ledger))
+    if args.resume:
+        run = store.get_run(args.resume)
+        if run["profile"] != profile.name:
+            print(f"Run {run['run_id']} used profile '{run['profile']}'.", file=sys.stderr)
+            return 2
+        # A resumed run keeps the questions, split and policies it started with.
+        stored = run["config"]
+        args.split = run["split"]
+        args.limit = stored.get("limit")
+        args.per_type = stored.get("per_type")
+        args.policies = ",".join(stored.get("policies", {})) or args.policies
+    elif not simulated and args.cap is None:
+        print("A paid run needs a hard spending cap: pass --cap <USD>.", file=sys.stderr)
+        return 2
+    items, chosen = _items_for(args)
     policies = build_policies([p.strip() for p in args.policies.split(",") if p.strip()],
                               Path(args.policy_dir))
     if args.resume:
-        run = store.get_run(args.resume)
         run_id, cap = run["run_id"], float(args.cap if args.cap is not None else run["cap_usd"])
-        if run["golden_hash"] != golden_hash(items) or run["split"] != args.split:
-            print("The golden set or split changed since this run started; start a new run.",
+        if run["golden_hash"] != golden_hash(items) or len(chosen) != run["n_items"]:
+            print("The golden set changed since this run started; start a new run.",
                   file=sys.stderr)
             return 2
     else:
-        cap = float(args.cap if args.cap is not None else (0.0 if not simulated else 1e9))
+        cap = float(args.cap if args.cap is not None else 1e9)
         config = {
             "profile": profile.describe(),
             "policies": {p.name: p.describe() for p in policies},
@@ -200,6 +223,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             "judge_prompt_version": JUDGE_PROMPT_VERSION,
             "prices_checked_on": PRICES_CHECKED_ON,
             "limit": args.limit,
+            "per_type": args.per_type,
+            "question_ids": [item.id for item in chosen],
             "workers": args.workers,
         }
         run_id = store.create_run(
@@ -427,6 +452,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--split", default="dev", choices=["dev", "heldout", "all"])
         p.add_argument("--policies", default=DEFAULT_POLICIES)
         p.add_argument("--limit", type=int, default=None, help="only the first N questions")
+        p.add_argument("--per-type", type=int, default=None,
+                       help="only the first N questions of each type")
         p.set_defaults(func=func)
         if name == "run":
             p.add_argument("--cap", type=float, default=None, help="hard spending cap in USD")
