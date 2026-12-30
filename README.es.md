@@ -1,0 +1,219 @@
+# llm-router
+
+*[Read in English](README.md)*
+
+Manda cada pregunta al modelo más barato que la pueda responder bien, y paga un modelo más
+fuerte solo cuando hace falta. Después **mide** cuánto ahorra eso y cuánta calidad cuesta,
+frente a usar siempre el modelo fuerte.
+
+Es para un ingeniero que decide cómo servir una aplicación con LLM. Para cada política de
+ruteo informa calidad, costo por pregunta, latencia y qué parte de las preguntas va a cada
+modelo, al lado de dos puntos de referencia: *siempre el barato* y *siempre el fuerte*.
+
+> **Estado:** todo el circuito está construido y probado **sin conexión, con un cliente
+> simulado**. Todavía no se corrió ninguna evaluación paga, así que este README **no tiene
+> resultados medidos con modelos reales**. Los números de abajo salen de la simulación y
+> están marcados así. Se van a reemplazar por resultados reales cuando se apruebe una
+> corrida paga (más abajo está el costo estimado).
+
+## El problema
+
+Un modelo fuerte cuesta unas 20 veces más por token que uno barato (Claude Sonnet 5.6 contra
+Claude Haiku 5.5). La mayoría de las preguntas de una aplicación de soporte son consultas que
+el modelo barato responde bien; unas pocas necesitan razonar en varios pasos. Un router puede
+ahorrar casi toda la factura si sabe distinguirlas, y perder calidad si no. También hay
+opciones más simples, por ejemplo el modelo fuerte con menos esfuerzo. La única forma de
+elegir es medirlas todas con las mismas preguntas.
+
+## Qué trae
+
+| Parte | Qué hace |
+|---|---|
+| Set de referencia (`data/golden.jsonl`) | 80 preguntas sobre el manual de facturación de una empresa SaaS **ficticia** (`data/handbook.md`), escritas antes de ajustar ningún router. Divididas por tipo (24 de consulta, 20 de razonamiento, 20 de varios pasos, 16 que hay que rechazar) y por dificultad. |
+| División fija (`data/split.json`) | 48 de desarrollo / 32 reservadas, estratificadas por tipo, a partir de un hash con sal de cada id. Las políticas se ajustan solo con desarrollo; las reservadas se corren una sola vez, después de congelar la configuración en un commit. |
+| Políticas | `always-cheap`, `always-strong`, `always-strong-low` (puntos de referencia); `heuristic` (reglas de palabras clave y números); `classifier` (una regresión logística chica, sin conexión, sobre rasgos de la pregunta, entrenada con desarrollo); `cascade` (responde el modelo barato, el mismo modelo revisa su borrador contra el manual, y la pregunta pasa al modelo fuerte solo si la revisión dice *escalar*). |
+| Juez | Claude Opus 5.6 califica cada respuesta como *aprobada / parcial / fallida* contra una respuesta de referencia. No es ninguno de los modelos evaluados. Al lado corre un chequeo gratuito de datos clave. |
+| Tope de gasto | Cada llamada reserva primero su costo máximo posible, y la corrida se detiene **antes** de cualquier llamada que pudiera pasar el tope. |
+| Registro de llamadas | Cada llamada al modelo se guarda en SQLite con un hash del pedido completo. Las políticas comparten respuestas (la del modelo barato se paga una vez), y una corrida detenida se retoma sin pagar dos veces. |
+| Registro de corridas | Cada corrida guarda su configuración, el commit, el hash del set, y por pregunta: ruta, modelo, tokens, costo, latencia, respuesta y nota. |
+| Informe, panel, control | Un informe en Markdown, un gráfico de costo contra calidad en Streamlit, y un control de regresión en CI con pisos, techos y una línea de base guardada en el repo. |
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    G[Set de referencia<br/>80 preguntas<br/>desarrollo / reservadas] --> R[Ejecutor]
+    P[Políticas<br/>heuristic · classifier · cascade<br/>+ always-cheap / always-strong] --> R
+    R -->|cada política rutea<br/>cada pregunta| GW[Pasarela]
+    GW -->|ya pagada| L[(Registro de llamadas<br/>SQLite)]
+    GW -->|nueva: reserva el máximo| B{Tope de gasto}
+    B -->|debajo del tope| C[Cliente del modelo<br/>Anthropic · compatible con OpenAI · simulado]
+    B -->|lo pasaría| X[Se detiene limpia,<br/>se puede retomar]
+    C --> L
+    R --> J[Juez<br/>Opus 5.6]
+    J --> GW
+    R --> S[(Registro de corridas<br/>SQLite)]
+    S --> REP[Informe]
+    S --> D[Panel<br/>costo contra calidad]
+    S --> GATE[Control en CI<br/>contra línea de base]
+```
+
+## Cómo correrlo localmente (sin conexión, sin cuenta)
+
+Windows PowerShell, Python 3.11 o más nuevo. Todo esto usa el cliente simulado: sin red, sin
+claves, sin costo.
+
+```powershell
+git clone https://github.com/piterramon33/llm-router.git
+```
+
+```powershell
+cd llm-router
+```
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe validate
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe run --profile fake --split dev --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe report --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe gate --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe dashboard
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+Otros comandos: `estimate` (costo de una corrida antes de hacerla), `train` (reentrenar el
+clasificador con desarrollo), `baseline` (guardar los números de una corrida como línea de
+base del control), `report --list`.
+
+### Correrlo contra Claude (pago)
+
+1. Instalar el extra de Claude: `.\.venv\Scripts\python.exe -m pip install -e ".[claude]"`.
+2. Credenciales: `ANTHROPIC_API_KEY` como variable de entorno de usuario de Windows, o en
+   `.env` (copiar `.env.example`). La clave se lee solo dentro del proceso: nunca se muestra,
+   se registra ni se guarda.
+3. Estimar primero: `.\.venv\Scripts\llm-router.exe estimate --profile claude --split dev`.
+4. Lanzarla separada de la terminal, con un tope en dólares, para que siga aunque se cierre:
+   `.\scripts\run-eval.ps1 -Split dev -Limit 5 -Cap 0.75 -Label smoke`.
+   Si se detiene antes, se vuelve a lanzar con `-Resume <id de corrida>`. Las llamadas ya
+   pagadas se reutilizan.
+
+`run --profile claude` no arranca sin `--allow-paid` y un `--cap` explícito.
+
+## Resultados
+
+### Simulados (cliente simulado sin conexión): muestran cómo funciona la herramienta, no cómo rinden los modelos reales
+
+El cliente simulado responde desde el set de referencia con una probabilidad de acierto fija
+e **inventada**. Por ejemplo, el nivel barato acierta el 95% de las preguntas fáciles y el 35%
+de las difíciles; el fuerte, el 98% y el 86%. También penaliza las preguntas de varios pasos,
+y tiene una autorrevisión que detecta el 80% de los borradores equivocados. Los tokens y las
+latencias también son simulados. Usa los precios de lista reales, así que las *proporciones*
+son realistas, pero los números de calidad valen lo que valen esas cifras inventadas.
+Desarrollo, 48 preguntas:
+
+| Política | Calidad | Costo por pregunta | Costo frente a always-strong | Calidad frente a always-strong | Latencia p50 / p95 | Enviadas al fuerte |
+|---|---|---|---|---|---|---|
+| always-cheap | 70,8% | US$0,00010 | 3% | −18,8 pts | 1,0 s / 1,1 s | 0% |
+| always-strong | 89,6% | US$0,00370 | 100% | — | 5,3 s / 5,5 s | 100% |
+| always-strong-low | 83,3% | US$0,00178 | 48% | −6,2 pts | 3,2 s / 3,4 s | 100% |
+| heuristic | 81,2% | US$0,00169 | 46% | −8,3 pts | 1,0 s / 5,5 s | 44% |
+| classifier | 77,1% | US$0,00116 | 31% | −12,5 pts | 1,0 s / 5,4 s | 29% |
+| cascade | 89,6% | US$0,00115 | 31% | +0,0 pts | 1,7 s / 7,1 s | 27% |
+
+En la simulación, la cascada iguala a always-strong por el 31% del costo. Sus preguntas más
+lentas son más lentas, porque pagan un borrador, una revisión y una respuesta fuerte, una
+detrás de otra. Ese resultado sale sobre todo de la precisión inventada de la autorrevisión.
+**Si una autorrevisión real de Haiku es así de buena es justamente lo que tiene que medir la
+corrida paga.**
+
+### Medidos (Claude): todavía no se corrieron
+
+Plan: una corrida de desarrollo (para ajustar el umbral de la heurística y el clasificador),
+después un commit que congela la configuración de las políticas, y después una corrida con
+las reservadas, que se publica acá tal como salga, incluso si el ruteo no conviene.
+
+## Costo de una corrida de evaluación
+
+Según `llm-router estimate --profile claude`, con precios revisados el **2026-12-29** en
+<https://platform.claude.com/docs/en/about-claude/pricing> (dólares por millón de tokens):
+
+| Modelo | Rol | Entrada | Salida | Lectura de caché |
+|---|---|---|---|---|
+| claude-haiku-5-5 | nivel barato, autorrevisión | 0,10 | 0,50 | 0,01 |
+| claude-sonnet-5-6 | nivel fuerte | 2 | 10 | 0,10 |
+| claude-opus-5-6 | juez | 4 | 20 | 0,20 |
+
+| Corrida | Preguntas | Costo esperado | Tope propuesto |
+|---|---|---|---|
+| Prueba corta | 5 | ~US$0,35 | US$0,75 |
+| Desarrollo | 48 | ~US$3,23 | US$6 |
+| Reservadas | 32 | ~US$2,16 | US$4 |
+
+Cerca del 70% es el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
+estos pedidos rondan los 2.5K. El estimado supone unos 900 tokens de salida por respuesta
+(incluido el razonamiento, que se cobra como salida). El costo real se calcula con el uso de
+tokens que devuelve cada llamada, y el tope limita lo que una corrida puede gastar de verdad.
+
+## Decisiones que conviene saber
+
+- **Sin respaldo ante rechazos.** La API de Claude puede reintentar automáticamente un
+  pedido rechazado con otro modelo. Acá está apagado, para que nunca se cambie en silencio el
+  modelo que se está evaluando. Una respuesta rechazada queda como `refused`, vale 0, y la
+  cascada la escala.
+- **El esfuerzo se fija explícitamente** en cada llamada. En estos modelos el razonamiento no
+  se puede apagar, se cobra como salida y por defecto usa esfuerzo medio.
+- **El manual va en cada prompt de sistema, en caché.** Las preguntas son a libro abierto: se
+  evalúa razonar sobre el texto dado, no lo que cada modelo tenga memorizado.
+- **El costo del ruteo cuenta.** La autorrevisión de la cascada entra en su costo y su
+  latencia. El costo del juez se informa aparte, porque es el costo de evaluar, no de servir.
+- **La latencia es la suma de los tiempos registrados** de las llamadas de cada política, en
+  orden. No está medida bajo carga.
+
+## Lo que no está verificado
+
+- **No se corrió ningún modelo real.** El cliente de Anthropic se probó solo con respuestas
+  falsas, nunca contra la API real.
+- **El cliente compatible con OpenAI** (Gemini, OpenRouter) está escrito y probado solo con
+  respuestas falsas. Todavía ningún perfil de `config/models.toml` lo usa.
+- **El juez no se comparó con calificaciones humanas.** Con 32 preguntas reservadas, además,
+  unos pocos puntos de diferencia entre políticas son ruido: una pregunta vale 3,1 puntos.
+- **El set de referencia y sus etiquetas de dificultad son el criterio de un solo autor.**
+  Las preguntas y el manual son ficticios: no hay datos de usuarios reales, pero tampoco una
+  mezcla real de tráfico.
+- **El clasificador del repo** se entrenó con las etiquetas de dificultad del autor, no con
+  dónde falla de verdad el modelo barato. `llm-router train --target cheap_fails` lo puede
+  reentrenar con una corrida de desarrollo.
+- **Los precios cambian.** Están fechados en `src/llm_router/pricing.py` y se pueden
+  reemplazar con `LLM_ROUTER_PRICES`.
+
+## Créditos
+
+El juez, los precios, el registro de corridas, el control y el cargador del set están
+adaptados de [rag-evaluation-dashboard](https://github.com/piterramon33/rag-evaluation-dashboard)
+(MIT). Ver `NOTICE`.
+
+## Licencia
+
+MIT
