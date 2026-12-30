@@ -1,3 +1,212 @@
 # llm-router
 
-Work in progress.
+*[Leer en español](README.es.md)*
+
+Send each question to the cheapest model that can answer it well, and pay for a stronger
+model only when needed. Then **measure** what that saves and what it costs in quality,
+compared with always using the strong model.
+
+This is for an engineer deciding how to serve an LLM app. For each routing policy it reports
+quality, cost per question, latency and the share of questions sent to each model, side by
+side with two reference points: *always cheap* and *always strong*.
+
+> **Status:** the whole pipeline is built and tested **offline, with a simulated client**.
+> No paid evaluation has been run yet, so this README has **no measured results for real
+> models**. The numbers below come from the simulation and are labelled that way. Real
+> results will replace them once a paid run is approved (cost estimate below).
+
+## The problem
+
+A strong model costs about 20 times more per token than a cheap one (Claude Sonnet 5.6 vs
+Claude Haiku 5.5). Most questions in a support app are lookups that the cheap model answers
+fine; a few need multi-step reasoning. A router can save most of the bill if it can tell the
+two apart, and lose quality if it can't. There are also simpler options: for example, the
+strong model at lower effort. The only way to choose is to measure all of them on the same
+questions.
+
+## What is in the box
+
+| Part | What it does |
+|---|---|
+| Golden set (`data/golden.jsonl`) | 80 questions about a **fictional** SaaS billing handbook (`data/handbook.md`), written before any router was tuned. Sliced by type (24 lookup, 20 reasoning, 20 multi-step, 16 refusal) and by difficulty. |
+| Fixed split (`data/split.json`) | 48 dev / 32 held-out, stratified by type, from a salted hash of each id. Policies are tuned on dev only; held-out is run once, after their configs are frozen in a commit. |
+| Policies | `always-cheap`, `always-strong`, `always-strong-low` (reference points); `heuristic` (keyword and number rules); `classifier` (a small offline logistic regression on question features, trained on dev); `cascade` (the cheap model answers, the cheap model checks its own draft against the handbook, and the question goes to the strong model only when the check says *escalate*). |
+| Judge | Claude Opus 5.6 grades each answer *pass / partial / fail* against a reference answer. It is neither model under test. A free key-fact check runs alongside it. |
+| Spending cap | Every call reserves its worst-case cost first, and the run stops **before** any call that could pass the cap. |
+| Call ledger | Every model call is stored in SQLite by a hash of the full request. Policies share answers (the cheap answer is paid once), and a stopped run resumes without paying twice. |
+| Run store | Each run keeps its config, git commit, golden-set hash, and per question: route, model, tokens, cost, latency, answer and grade. |
+| Report, dashboard, gate | A Markdown report, a Streamlit cost-quality chart, and a CI regression gate with floors, ceilings and a committed baseline. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    G[Golden set<br/>80 questions<br/>dev / held-out] --> R[Runner]
+    P[Policies<br/>heuristic · classifier · cascade<br/>+ always-cheap / always-strong] --> R
+    R -->|each policy routes<br/>each question| GW[Gateway]
+    GW -->|hit| L[(Call ledger<br/>SQLite)]
+    GW -->|miss: reserve worst case| B{Hard cap}
+    B -->|under cap| C[Model client<br/>Anthropic · OpenAI-compatible · fake]
+    B -->|would exceed| X[Stop cleanly,<br/>resumable]
+    C --> L
+    R --> J[Judge<br/>Opus 5.6]
+    J --> GW
+    R --> S[(Run store<br/>SQLite)]
+    S --> REP[Report]
+    S --> D[Dashboard<br/>cost vs quality]
+    S --> GATE[CI gate<br/>vs baseline]
+```
+
+## How to run it locally (offline, no account needed)
+
+Windows PowerShell, Python 3.11 or newer. Everything here uses the simulated client: no
+network, no keys, no cost.
+
+```powershell
+git clone https://github.com/piterramon33/llm-router.git
+```
+
+```powershell
+cd llm-router
+```
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,dashboard]"
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe validate
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe run --profile fake --split dev --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe report --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe gate --label sim-dev
+```
+
+```powershell
+.\.venv\Scripts\llm-router.exe dashboard
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+Other commands: `estimate` (cost of a run, before running it), `train` (refit the classifier
+on dev), `baseline` (write a run's numbers as the gate's baseline), `report --list`.
+
+### Running against Claude (paid)
+
+1. Install the Claude extra: `.\.venv\Scripts\python.exe -m pip install -e ".[claude]"`.
+2. Credentials: `ANTHROPIC_API_KEY` as a Windows user environment variable, or in `.env`
+   (copy `.env.example`). The key is read into the process only: never printed, logged or
+   stored.
+3. Estimate first: `.\.venv\Scripts\llm-router.exe estimate --profile claude --split dev`.
+4. Start it detached, with a hard cap in USD, so it survives a closed terminal:
+   `.\scripts\run-eval.ps1 -Split dev -Limit 5 -Cap 0.75 -Label smoke`.
+   If it stops early, re-run with `-Resume <run id>`. Calls already paid for are reused.
+
+`run --profile claude` refuses to start without `--allow-paid` and an explicit `--cap`.
+
+## Results
+
+### Simulated (offline fake client): how the tool works, not how real models perform
+
+The fake client answers from the golden set with a fixed, **invented** chance of being right.
+For example, the cheap tier answers 95% of easy questions correctly and 35% of hard ones; the
+strong tier answers 98% and 86%. It also has a penalty for multi-step questions and a
+self-check that catches 80% of wrong drafts. Token counts and latencies are simulated too.
+It is priced at the real list prices, so the *ratios* are realistic, but the quality
+numbers are only as good as these invented settings. Dev split, 48 questions:
+
+| Policy | Quality | Cost per question | Cost vs always-strong | Quality vs always-strong | Latency p50 / p95 | Sent to strong |
+|---|---|---|---|---|---|---|
+| always-cheap | 70.8% | $0.00010 | 3% | −18.8 pts | 1.0 s / 1.1 s | 0% |
+| always-strong | 89.6% | $0.00370 | 100% | — | 5.3 s / 5.5 s | 100% |
+| always-strong-low | 83.3% | $0.00178 | 48% | −6.2 pts | 3.2 s / 3.4 s | 100% |
+| heuristic | 81.2% | $0.00169 | 46% | −8.3 pts | 1.0 s / 5.5 s | 44% |
+| classifier | 77.1% | $0.00116 | 31% | −12.5 pts | 1.0 s / 5.4 s | 29% |
+| cascade | 89.6% | $0.00115 | 31% | +0.0 pts | 1.7 s / 7.1 s | 27% |
+
+In the simulation, the cascade matches always-strong for 31% of the cost. Its slowest
+questions are slower, because they pay for a draft, a check and a strong answer in a row.
+That outcome follows mostly from the invented self-check accuracy. **Whether a real Haiku
+self-check is that good is exactly what the paid run has to measure.**
+
+### Measured (Claude): not run yet
+
+Planned: one dev run (to tune the heuristic threshold and the classifier), then a commit that
+freezes the policy configs, then one held-out run, reported here as it comes out, including
+if routing does not pay off.
+
+## Cost of one evaluation run
+
+From `llm-router estimate --profile claude`, with prices checked on **2026-12-29** at
+<https://platform.claude.com/docs/en/about-claude/pricing> (USD per million tokens):
+
+| Model | Role | Input | Output | Cache read |
+|---|---|---|---|---|
+| claude-haiku-5-5 | cheap tier, self-check | 0.10 | 0.50 | 0.01 |
+| claude-sonnet-5-6 | strong tier | 2 | 10 | 0.10 |
+| claude-opus-5-6 | judge | 4 | 20 | 0.20 |
+
+| Run | Questions | Expected cost | Proposed hard cap |
+|---|---|---|---|
+| Smoke test | 5 | ~$0.35 | $0.75 |
+| Dev | 48 | ~$3.23 | $6 |
+| Held-out | 32 | ~$2.16 | $4 |
+
+About 70% of it is the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
+prompts are about 2.5K tokens. The estimate assumes ~900 output tokens per answer (thinking
+included, since it is billed as output). The real cost is computed from the token usage each
+call returns, and the cap limits what a run can actually spend.
+
+## Decisions worth knowing
+
+- **No refusal fallbacks.** The Claude API can retry a refused request on another model
+  automatically. That is turned off here, so the model under test is never silently swapped.
+  A refused answer is recorded as `refused`, scores 0, and the cascade escalates it.
+- **Effort is set explicitly** on every call. On these models thinking cannot be turned off,
+  is billed as output, and defaults to medium effort.
+- **The handbook is in every system prompt, cached.** Questions are open-book, so the test is
+  about reasoning over the given text, not about what each model memorized.
+- **Routing cost counts.** The cascade's self-check is part of its cost and latency. The
+  judge's cost is reported separately, because it is the cost of evaluating, not of serving.
+- **Latency is the sum of recorded call times** for each policy's calls, in order. It is not
+  measured under load.
+
+## What is not verified
+
+- **No real model has been run.** The Anthropic client has been checked only with stubbed
+  responses, never against the live API.
+- **The OpenAI-compatible client** (Gemini, OpenRouter) is written and tested with stubs
+  only. No profile in `config/models.toml` uses it yet.
+- **The judge has not been checked against human grades.** A 32-question held-out set also
+  means a few points of difference between policies is noise: one question is 3.1 points.
+- **The golden set and its difficulty labels are one author's judgement.** The questions and
+  the handbook are fictional, so there is no real user data, and also no real traffic mix.
+- **The committed classifier** was trained on the author's difficulty labels, not on where
+  the cheap model actually fails. `llm-router train --target cheap_fails` can refit it on
+  a dev run.
+- **Prices change.** They are dated in `src/llm_router/pricing.py` and can be overridden
+  with `LLM_ROUTER_PRICES`.
+
+## Credits
+
+The judge, pricing, run store, gate and golden-set loader are adapted from
+[rag-evaluation-dashboard](https://github.com/piterramon33/rag-evaluation-dashboard)
+(MIT). See `NOTICE`.
+
+## License
+
+MIT
