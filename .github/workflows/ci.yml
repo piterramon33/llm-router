@@ -20,13 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install (no API SDKs: everything runs on the fake client)
+      - name: "Install without API SDKs (everything runs on the fake client)"
         run: pip install -e ".[dev]"
       - name: Lint
         run: ruff check .
       - name: Test
         run: pytest
-      - name: Simulated dev run (fake client, no network, no cost)
+      - name: "Simulated dev run (fake client, no network, no cost)"
         run: llm-router run --profile fake --split dev --label ci --quiet
       - name: Regression gate against data/baseline.json
         run: llm-router gate --label ci
