@@ -37,6 +37,8 @@ CHECK_CATCHES_WRONG = 0.8
 CHECK_FLAGS_RIGHT = 0.12
 # Simulated thinking tokens and latency per output token (ms), plus fixed overhead (ms).
 THINKING = {"answer": {"fake-cheap": 120, "fake-strong": 320}, "self_check": 90, "judge": 250}
+# Lower effort means less thinking, which is billed as output.
+EFFORT_THINKING = {"low": 0.4, "medium": 1.0, "high": 1.6}
 LATENCY = {"fake-cheap": (450.0, 4.0), "fake-strong": (1600.0, 11.0), "fake-judge": (2400.0, 14.0)}
 
 DECLINE_MARKERS = (
@@ -85,6 +87,7 @@ class FakeClient:
         return item
 
     def _completion(self, request: Request, text: str, thinking: int) -> Completion:
+        thinking = int(thinking * EFFORT_THINKING.get(request.effort or "medium", 1.0))
         output_tokens = len(text) // 4 + thinking
         base, per_token = LATENCY.get(request.model, (1000.0, 8.0))
         return Completion(

@@ -56,7 +56,8 @@ class DifficultyModel:
         return _sigmoid(self.bias + sum(w * x for w, x in zip(self.weights, vector, strict=True)))
 
     def save(self, path: Path = DEFAULT_CLASSIFIER_PATH) -> None:
-        Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+        Path(path).write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8",
+                              newline="\n")
 
     @classmethod
     def load(cls, path: Path = DEFAULT_CLASSIFIER_PATH) -> DifficultyModel:
