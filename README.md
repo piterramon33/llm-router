@@ -113,7 +113,7 @@ on dev), `baseline` (write a run's numbers as the gate's baseline), `report --li
    stored.
 3. Estimate first: `.\.venv\Scripts\llm-router.exe estimate --profile claude --split dev`.
 4. Start it detached, with a hard cap in USD, so it survives a closed terminal:
-   `.\scripts\run-eval.ps1 -Split dev -Limit 5 -Cap 0.75 -Label smoke`.
+   `.\scripts\run-eval.ps1 -Split dev -PerType 2 -Cap 1 -Workers 1 -Label smoke`.
    If it stops early, re-run with `-Resume <run id>`. Calls already paid for are reused.
 
 `run --profile claude` refuses to start without `--allow-paid` and an explicit `--cap`.
@@ -162,7 +162,7 @@ From `llm-router estimate --profile claude`, with prices checked on **2026-12-29
 
 | Run | Questions | Expected cost | Proposed hard cap |
 |---|---|---|---|
-| Smoke test | 5 | ~$0.35 | $0.75 |
+| Smoke test (2 per type) | 8 | ~$0.55 | $1 |
 | Dev | 48 | ~$3.23 | $6 |
 | Held-out | 32 | ~$2.16 | $4 |
 
@@ -198,6 +198,7 @@ call returns, and the cap limits what a run can actually spend.
 - **The committed classifier** was trained on the author's difficulty labels, not on where
   the cheap model actually fails. `llm-router train --target cheap_fails` can refit it on
   a dev run.
+- **The dashboard** has been opened and checked only on simulated runs.
 - **Prices change.** They are dated in `src/llm_router/pricing.py` and can be overridden
   with `LLM_ROUTER_PRICES`.
 

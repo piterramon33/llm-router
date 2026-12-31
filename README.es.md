@@ -115,7 +115,7 @@ base del control), `report --list`.
    se registra ni se guarda.
 3. Estimar primero: `.\.venv\Scripts\llm-router.exe estimate --profile claude --split dev`.
 4. Lanzarla separada de la terminal, con un tope en dólares, para que siga aunque se cierre:
-   `.\scripts\run-eval.ps1 -Split dev -Limit 5 -Cap 0.75 -Label smoke`.
+   `.\scripts\run-eval.ps1 -Split dev -PerType 2 -Cap 1 -Workers 1 -Label smoke`.
    Si se detiene antes, se vuelve a lanzar con `-Resume <id de corrida>`. Las llamadas ya
    pagadas se reutilizan.
 
@@ -167,7 +167,7 @@ Según `llm-router estimate --profile claude`, con precios revisados el **2026-1
 
 | Corrida | Preguntas | Costo esperado | Tope propuesto |
 |---|---|---|---|
-| Prueba corta | 5 | ~US$0,35 | US$0,75 |
+| Prueba corta (2 por tipo) | 8 | ~US$0,55 | US$1 |
 | Desarrollo | 48 | ~US$3,23 | US$6 |
 | Reservadas | 32 | ~US$2,16 | US$4 |
 
@@ -205,6 +205,7 @@ tokens que devuelve cada llamada, y el tope limita lo que una corrida puede gast
 - **El clasificador del repo** se entrenó con las etiquetas de dificultad del autor, no con
   dónde falla de verdad el modelo barato. `llm-router train --target cheap_fails` lo puede
   reentrenar con una corrida de desarrollo.
+- **El panel** se abrió y revisó solo con corridas simuladas.
 - **Los precios cambian.** Están fechados en `src/llm_router/pricing.py` y se pueden
   reemplazar con `LLM_ROUTER_PRICES`.
 
