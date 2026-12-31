@@ -12,7 +12,7 @@
   user environment, then .env). This script never reads, prints or logs it.
 
 .EXAMPLE
-  .\scripts\run-eval.ps1 -Split dev -Limit 5 -Cap 0.50 -Label smoke
+  .\scripts\run-eval.ps1 -Split dev -PerType 2 -Cap 1 -Workers 1 -Label smoke
 .EXAMPLE
   .\scripts\run-eval.ps1 -Split dev -Cap 6 -Label dev-1
 .EXAMPLE
@@ -22,6 +22,7 @@ param(
     [ValidateSet("dev", "heldout", "all")] [string] $Split = "dev",
     [Parameter(Mandatory = $true)] [double] $Cap,
     [int] $Limit = 0,
+    [int] $PerType = 0,
     [string] $Label = "",
     [string] $Resume = "",
     [string] $ModelProfile = "claude",
@@ -41,6 +42,7 @@ $log = Join-Path $logDir "run-$stamp.log"
 $capText = $Cap.ToString([System.Globalization.CultureInfo]::InvariantCulture)
 $runArgs = "run --profile $ModelProfile --split $Split --cap $capText --workers $Workers --allow-paid"
 if ($Limit -gt 0) { $runArgs += " --limit $Limit" }
+if ($PerType -gt 0) { $runArgs += " --per-type $PerType" }
 if ($Label) { $runArgs += " --label $Label" }
 if ($Resume) { $runArgs += " --resume $Resume" }
 
