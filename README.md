@@ -143,7 +143,13 @@ questions are slower, because they pay for a draft, a check and a strong answer 
 That outcome follows mostly from the invented self-check accuracy. **Whether a real Haiku
 self-check is that good is exactly what the paid run has to measure.**
 
-### Measured (Claude): not run yet
+### Measured (Claude): smoke test only so far
+
+An 8-question smoke test (2 dev questions per type) ran on 2027-01-01 to check the pipeline
+end to end. It cost **$0.115** against a $1 cap: 56 calls, all of them ok, no refusals, and
+every answer came from the model requested. The cached handbook was read from the cache on
+every call. Eight questions are too few to rank policies, so its scores are not reported
+as a result.
 
 Planned: one dev run (to tune the heuristic threshold and the classifier), then a commit that
 freezes the policy configs, then one held-out run, reported here as it comes out, including
@@ -162,13 +168,14 @@ From `llm-router estimate --profile claude`, with prices checked on **2026-12-29
 
 | Run | Questions | Expected cost | Proposed hard cap |
 |---|---|---|---|
-| Smoke test (2 per type) | 8 | ~$0.55 | $1 |
-| Dev | 48 | ~$3.23 | $6 |
-| Held-out | 32 | ~$2.16 | $4 |
+| Smoke test (2 per type) | 8 | ~$0.23 (measured: $0.115) | $1 |
+| Dev | 48 | ~$1.34 | $2.50 |
+| Held-out | 32 | ~$0.90 | $2 |
 
 About 70% of it is the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
-prompts are about 2.5K tokens. The estimate assumes ~900 output tokens per answer (thinking
-included, since it is billed as output). The real cost is computed from the token usage each
+prompts are about 2.5K tokens. The estimate assumes ~300 output tokens per answer, ~250 per
+self-check and ~250 per judge call (thinking included, since it is billed as output): about
+double what the smoke test measured. The real cost is computed from the token usage each
 call returns, and the cap limits what a run can actually spend.
 
 ## Decisions worth knowing

@@ -148,7 +148,13 @@ detrás de otra. Ese resultado sale sobre todo de la precisión inventada de la 
 **Si una autorrevisión real de Haiku es así de buena es justamente lo que tiene que medir la
 corrida paga.**
 
-### Medidos (Claude): todavía no se corrieron
+### Medidos (Claude): por ahora solo la prueba corta
+
+El 2027-01-01 se corrió una prueba corta de 8 preguntas (2 de desarrollo por tipo) para
+comprobar todo el circuito. Costó **US$0,115** con un tope de US$1: 56 llamadas, todas bien,
+sin rechazos, y cada respuesta vino del modelo pedido. El manual se leyó de la caché en cada
+llamada. Ocho preguntas son muy pocas para ordenar las políticas, así que sus puntajes no se
+publican como resultado.
 
 Plan: una corrida de desarrollo (para ajustar el umbral de la heurística y el clasificador),
 después un commit que congela la configuración de las políticas, y después una corrida con
@@ -167,13 +173,14 @@ Según `llm-router estimate --profile claude`, con precios revisados el **2026-1
 
 | Corrida | Preguntas | Costo esperado | Tope propuesto |
 |---|---|---|---|
-| Prueba corta (2 por tipo) | 8 | ~US$0,55 | US$1 |
-| Desarrollo | 48 | ~US$3,23 | US$6 |
-| Reservadas | 32 | ~US$2,16 | US$4 |
+| Prueba corta (2 por tipo) | 8 | ~US$0,23 (medido: US$0,115) | US$1 |
+| Desarrollo | 48 | ~US$1,34 | US$2,50 |
+| Reservadas | 32 | ~US$0,90 | US$2 |
 
 Cerca del 70% es el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
-estos pedidos rondan los 2.5K. El estimado supone unos 900 tokens de salida por respuesta
-(incluido el razonamiento, que se cobra como salida). El costo real se calcula con el uso de
+estos pedidos rondan los 2.5K. El estimado supone unos 300 tokens de salida por respuesta, 250
+por autorrevisión y 250 por llamada al juez (incluido el razonamiento, que se cobra como
+salida): más o menos el doble de lo que midió la prueba corta. El costo real se calcula con el uso de
 tokens que devuelve cada llamada, y el tope limita lo que una corrida puede gastar de verdad.
 
 ## Decisiones que conviene saber

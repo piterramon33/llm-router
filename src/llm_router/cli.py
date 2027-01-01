@@ -108,10 +108,12 @@ def _items_for(args: argparse.Namespace):
 
 # Assumed tokens per call, for the estimate only. Thinking is billed as output, so output
 # assumptions include it. Real costs are always computed from returned usage.
+# Measured on the 8-question smoke run of 2027-01-01 (thinking included): answers ~150 output
+# tokens, self-checks ~110, judge calls ~105. The values below are about double that, as margin.
 ESTIMATE = {
-    "answer": {"output": 900},
-    "self_check": {"output": 500},
-    "judge": {"input": 450, "output": 700},
+    "answer": {"output": 300},
+    "self_check": {"output": 250},
+    "judge": {"input": 450, "output": 250},
 }
 _CHARS_PER_TOKEN = 3.5
 
@@ -173,8 +175,11 @@ def cmd_estimate(args: argparse.Namespace) -> int:
     for label, count, cost in estimate["lines"]:
         print(f"  {label:<62} {count:>4} calls  ${cost:.3f}")
     print(f"  {'expected total':<62} {'':>10}  ${estimate['total']:.3f}")
-    print("Assumes ~900 output tokens per answer (thinking included), ~500 per self-check and")
-    print("~700 per judge call. The hard cap, not this estimate, limits what a run can spend.")
+    print(f"Assumes ~{ESTIMATE['answer']['output']} output tokens per answer (thinking included), "
+          f"~{ESTIMATE['self_check']['output']} per self-check and "
+          f"~{ESTIMATE['judge']['output']} per judge call,")
+    print("about double what the smoke run measured. The hard cap, not this estimate, limits what "
+          "a run can spend.")
     return 0
 
 
@@ -232,6 +237,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             git_sha=git_sha(), golden_hash=golden_hash(items), n_items=len(chosen),
             config=config, cap_usd=cap,
         )
+    # Loading an API SDK can take minutes on a slow disk; say so, so an empty log can't hide it.
+    print(f"Run {run_id}: loading the '{profile.provider}' client...", flush=True)
     try:
         client = make_client(profile.provider, items)
     except ClientUnavailable as exc:

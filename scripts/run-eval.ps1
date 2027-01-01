@@ -14,9 +14,9 @@
 .EXAMPLE
   .\scripts\run-eval.ps1 -Split dev -PerType 2 -Cap 1 -Workers 1 -Label smoke
 .EXAMPLE
-  .\scripts\run-eval.ps1 -Split dev -Cap 6 -Label dev-1
+  .\scripts\run-eval.ps1 -Split dev -Cap 2.5 -Label dev-1
 .EXAMPLE
-  .\scripts\run-eval.ps1 -Split dev -Cap 6 -Resume 20261230-140255-2968cf
+  .\scripts\run-eval.ps1 -Split dev -Cap 2.5 -Resume 20261230-140255-2968cf
 #>
 param(
     [ValidateSet("dev", "heldout", "all")] [string] $Split = "dev",
