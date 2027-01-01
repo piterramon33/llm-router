@@ -143,17 +143,49 @@ questions are slower, because they pay for a draft, a check and a strong answer 
 That outcome follows mostly from the invented self-check accuracy. **Whether a real Haiku
 self-check is that good is exactly what the paid run has to measure.**
 
-### Measured (Claude): smoke test only so far
+### Measured (Claude): dev split, held-out not run yet
 
-An 8-question smoke test (2 dev questions per type) ran on 2027-01-01 to check the pipeline
-end to end. It cost **$0.115** against a $1 cap: 56 calls, all of them ok, no refusals, and
-every answer came from the model requested. The cached handbook was read from the cache on
-every call. Eight questions are too few to rank policies, so its scores are not reported
-as a result.
+**Smoke test (2027-01-01).** 8 questions, 2 per type, to check the pipeline end to end. It cost
+**$0.115** against a $1 cap: 56 calls, all ok, no refusals, every answer from the model
+requested, and the cached handbook read from the cache on every call.
 
-Planned: one dev run (to tune the heuristic threshold and the classifier), then a commit that
-freezes the policy configs, then one held-out run, reported here as it comes out, including
-if routing does not pay off.
+**Dev run (2027-01-01, run `20270101-211739-f96c69`).** All 48 dev questions. It cost
+**$0.594** against a $2.50 cap (the 8 smoke questions were reused from the call ledger for free).
+Passing answers out of 48, scored by the Opus judge:
+
+| Policy | Pass | Cost per question | Cost vs always-strong | Sent to strong |
+|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 47 / 48 | $0.00014 | 5% | 0% |
+| always-strong (Sonnet 5.6) | 47 / 48 | $0.00267 | 100% | 100% |
+| always-strong-low (Sonnet 5.6, low effort) | 48 / 48 | $0.00200 | 75% | 100% |
+| heuristic | 47 / 48 | $0.00139 | 52% | 44% |
+| classifier | 47 / 48 | $0.00101 | 38% | 29% |
+| cascade | 47 / 48 | $0.00066 | 25% | 10% |
+
+What it shows:
+
+- **On this handbook the cheap tier is already at the ceiling.** Haiku passed 47 of 48,
+  including all 10 questions labelled hard. Every gap in the table is at most one question,
+  which is noise at n = 48.
+- **So on dev, always-cheap beats every router**: the same pass count at 5% of the cost of
+  always-strong, against 25–52% for the routers. Routing paid for strong-tier calls that did
+  not change a single verdict.
+- The one cheap miss is `rf-05`, a question the handbook does not answer: Haiku stated a policy
+  instead of saying the handbook is silent. Every router sent it to the cheap tier, so all four
+  share that one miss. The cascade escalated 5 questions that did not need it and kept this one.
+- Sonnet's one partial (`rf-09`) is also a refusal-type question, and Sonnet at low effort passed it.
+  Both misses are refusal questions, so the refusal rubric is where the tiers differ at all.
+- Latency is not comparable across rows: the 8 smoke questions ran on 1 worker, the rest on 4,
+  on a heavily loaded machine.
+
+**No tuning.** The plan was to tune the heuristic threshold and the classifier on dev. With
+one cheap failure in 48 there is nothing to tune against: any change would either fit `rf-05`
+alone or turn the routers into always-cheap. The policy configs are frozen unchanged, and the
+golden set, references and judge prompt were not edited after seeing these results.
+
+**Held-out (32 questions): not run yet.** It will be reported here as it comes out. Given dev,
+the likely result is "the cheap tier is enough for this handbook", which is itself the
+finding: measure always-cheap before building a router.
 
 ## Cost of one evaluation run
 
@@ -169,8 +201,8 @@ From `llm-router estimate --profile claude`, with prices checked on **2026-12-29
 | Run | Questions | Expected cost | Proposed hard cap |
 |---|---|---|---|
 | Smoke test (2 per type) | 8 | ~$0.23 (measured: $0.115) | $1 |
-| Dev | 48 | ~$1.34 | $2.50 |
-| Held-out | 32 | ~$0.90 | $2 |
+| Dev | 48 | ~$1.34 (measured: $0.594) | $2.50 |
+| Held-out | 32 | ~$0.90 (~$0.48 at the dev run's measured rate) | $2 |
 
 About 70% of it is the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
 prompts are about 2.5K tokens. The estimate assumes ~300 output tokens per answer, ~250 per

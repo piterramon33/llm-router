@@ -148,17 +148,51 @@ detrás de otra. Ese resultado sale sobre todo de la precisión inventada de la 
 **Si una autorrevisión real de Haiku es así de buena es justamente lo que tiene que medir la
 corrida paga.**
 
-### Medidos (Claude): por ahora solo la prueba corta
+### Medidos (Claude): desarrollo hecho, reservadas todavía no
 
-El 2027-01-01 se corrió una prueba corta de 8 preguntas (2 de desarrollo por tipo) para
-comprobar todo el circuito. Costó **US$0,115** con un tope de US$1: 56 llamadas, todas bien,
-sin rechazos, y cada respuesta vino del modelo pedido. El manual se leyó de la caché en cada
-llamada. Ocho preguntas son muy pocas para ordenar las políticas, así que sus puntajes no se
-publican como resultado.
+**Prueba corta (2027-01-01).** 8 preguntas, 2 por tipo, para comprobar todo el circuito. Costó
+**US$0,115** con un tope de US$1: 56 llamadas, todas bien, sin rechazos, cada respuesta del
+modelo pedido, y el manual leído de la caché en cada llamada.
 
-Plan: una corrida de desarrollo (para ajustar el umbral de la heurística y el clasificador),
-después un commit que congela la configuración de las políticas, y después una corrida con
-las reservadas, que se publica acá tal como salga, incluso si el ruteo no conviene.
+**Corrida de desarrollo (2027-01-01, corrida `20270101-211739-f96c69`).** Las 48 preguntas de
+desarrollo. Costó **US$0,594** con un tope de US$2,50 (las 8 de la prueba corta se reutilizaron
+gratis del registro de llamadas). Respuestas aprobadas sobre 48, según el juez Opus:
+
+| Política | Aprobadas | Costo por pregunta | Costo frente a always-strong | Enviadas al fuerte |
+|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 47 / 48 | US$0,00014 | 5% | 0% |
+| always-strong (Sonnet 5.6) | 47 / 48 | US$0,00267 | 100% | 100% |
+| always-strong-low (Sonnet 5.6, esfuerzo bajo) | 48 / 48 | US$0,00200 | 75% | 100% |
+| heuristic | 47 / 48 | US$0,00139 | 52% | 44% |
+| classifier | 47 / 48 | US$0,00101 | 38% | 29% |
+| cascade | 47 / 48 | US$0,00066 | 25% | 10% |
+
+Lo que muestra:
+
+- **Con este manual el nivel barato ya está en el techo.** Haiku aprobó 47 de 48, incluidas
+  las 10 preguntas marcadas como difíciles. Toda diferencia de la tabla es de una pregunta como
+  mucho, que con n = 48 es ruido.
+- **Por eso, en desarrollo, always-cheap le gana a todos los ruteadores**: las mismas
+  aprobadas al 5% del costo de always-strong, contra 25–52% de los ruteadores. El ruteo pagó
+  llamadas al nivel fuerte que no cambiaron ningún veredicto.
+- El único fallo del barato es `rf-05`, una pregunta que el manual no responde: Haiku afirmó
+  una política en vez de decir que el manual no lo trata. Todos los ruteadores la mandaron al
+  barato, así que los cuatro comparten ese fallo. La cascada escaló 5 preguntas que no lo
+  necesitaban y se quedó con esta.
+- El único parcial de Sonnet (`rf-09`) también es de rechazo, y Sonnet con esfuerzo bajo la
+  aprobó. Los dos fallos son preguntas de rechazo: es el único punto donde los niveles difieren.
+- La latencia no es comparable entre filas: las 8 de la prueba corta corrieron con 1 proceso y
+  el resto con 4, en una máquina muy cargada.
+
+**Sin ajuste.** El plan era ajustar el umbral de la heurística y el clasificador con
+desarrollo. Con un solo fallo del barato en 48 no hay contra qué ajustar: cualquier cambio
+se adaptaría solo a `rf-05` o convertiría a los ruteadores en always-cheap. La configuración
+de las políticas queda congelada sin cambios, y no se tocaron el set de preguntas, las
+referencias ni el prompt del juez después de ver estos resultados.
+
+**Reservadas (32 preguntas): todavía no.** Se publican acá tal como salgan. Según desarrollo,
+lo más probable es "el nivel barato alcanza para este manual", y eso ya es el hallazgo: medir
+`always-cheap` antes de construir un ruteador.
 
 ## Costo de una corrida de evaluación
 
@@ -174,8 +208,8 @@ Según `llm-router estimate --profile claude`, con precios revisados el **2026-1
 | Corrida | Preguntas | Costo esperado | Tope propuesto |
 |---|---|---|---|
 | Prueba corta (2 por tipo) | 8 | ~US$0,23 (medido: US$0,115) | US$1 |
-| Desarrollo | 48 | ~US$1,34 | US$2,50 |
-| Reservadas | 32 | ~US$0,90 | US$2 |
+| Desarrollo | 48 | ~US$1,34 (medido: US$0,594) | US$2,50 |
+| Reservadas | 32 | ~US$0,90 (~US$0,48 al ritmo medido en desarrollo) | US$2 |
 
 Cerca del 70% es el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
 estos pedidos rondan los 2.5K. El estimado supone unos 300 tokens de salida por respuesta, 250
