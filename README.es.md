@@ -196,15 +196,16 @@ referencias ni el prompt del juez después de ver estos resultados.
 preguntas que no se usaron para ninguna decisión, corridas una sola vez con la configuración
 congelada. Costó **US$0,453** con un tope de US$2.
 
-| Política | Aprobadas | Parciales | Puntaje del juez | Costo por pregunta | Costo frente a always-strong | Enviadas al fuerte |
-|---|---|---|---|---|---|---|
-| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95,3% | US$0,00016 | 7% | 0% |
-| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98,4% | US$0,00235 | 100% | 100% |
-| always-strong-low (Sonnet 5.6, esfuerzo bajo) | 31 / 32 | 1 | 98,4% | US$0,00190 | 81% | 100% |
-| heuristic | 30 / 32 | 2 | 96,9% | US$0,00119 | 51% | 47% |
-| classifier | 29 / 32 | 3 | 95,3% | US$0,00079 | 33% | 22% |
-| cascade | 30 / 32 | 2 | 96,9% | US$0,00062 | 26% | 12,5% |
+| Política | Aprobadas | Parciales | Puntaje del juez | Costo por pregunta | Costo frente a always-strong | Latencia p50 / p95 | Enviadas al fuerte |
+|---|---|---|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95,3% | US$0,00016 | 7% | 1,8 s / 10,2 s | 0% |
+| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98,4% | US$0,00235 | 100% | 2,4 s / 4,3 s | 100% |
+| always-strong-low (Sonnet 5.6, esfuerzo bajo) | 31 / 32 | 1 | 98,4% | US$0,00190 | 81% | 2,2 s / 3,4 s | 100% |
+| heuristic | 30 / 32 | 2 | 96,9% | US$0,00119 | 51% | 2,0 s / 10,2 s | 47% |
+| classifier | 29 / 32 | 3 | 95,3% | US$0,00079 | 33% | 1,9 s / 10,2 s | 22% |
+| cascade | 30 / 32 | 2 | 96,9% | US$0,00062 | 26% | 2,9 s / 11,3 s | 12,5% |
 
+La latencia se midió con 4 procesos en una máquina muy cargada: sirve para comparar, no como valor absoluto.
 Ninguna respuesta se juzgó *fallida*; todo lo que no aprobó es *parcial*: una respuesta correcta
 a la que le faltó un dato que pide la referencia.
 
@@ -225,7 +226,10 @@ diferencia a cerca de un cuarto del costo. Pero lo que cierra es una o dos pregu
 que la lectura honesta es que rutear aporta poco en esta carga. Lo que el proyecto sí muestra es
 cómo medirlo antes de construir un ruteador: mantener always-cheap en la comparación, congelar
 la configuración antes de la corrida con las reservadas, y publicar el resultado aunque gane la
-referencia barata.
+referencia barata. La latencia es el único costo que agrega la cascada: su mediana es 2,9 s
+contra 1,8 s de always-cheap, porque las preguntas escaladas pagan dos respuestas y una
+revisión. La cola lenta de Haiku (p95 de unos 10 s, contra unos 4 s de Sonnet) pasa a todas las
+políticas que lo usan.
 
 ## Costo de una corrida de evaluación
 
@@ -244,7 +248,7 @@ Según `llm-router estimate --profile claude`, con precios revisados el **2026-1
 | Desarrollo | 48 | ~US$1,34 (medido: US$0,594) | US$2,50 |
 | Reservadas | 32 | ~US$0,90 (medido: US$0,453) | US$2 |
 
-Cerca del 70% es el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
+En las corridas medidas, cerca de dos tercios del costo (66–68%) fue el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
 estos pedidos rondan los 2.5K. El estimado supone unos 300 tokens de salida por respuesta, 250
 por autorrevisión y 250 por llamada al juez (incluido el razonamiento, que se cobra como
 salida): más o menos el doble de lo que midió la prueba corta. El costo real se calcula con el uso de
@@ -267,8 +271,9 @@ tokens que devuelve cada llamada, y el tope limita lo que una corrida puede gast
 
 ## Lo que no está verificado
 
-- **No se corrió ningún modelo real.** El cliente de Anthropic se probó solo con respuestas
-  falsas, nunca contra la API real.
+- **Los modelos reales se corrieron solo tres veces** (prueba corta, desarrollo y reservadas,
+  2027-01-01/02), con un solo manual ficticio. Nada de esto dice cómo se comparan los niveles
+  con otro contenido.
 - **El cliente compatible con OpenAI** (Gemini, OpenRouter) está escrito y probado solo con
   respuestas falsas. Todavía ningún perfil de `config/models.toml` lo usa.
 - **El juez no se comparó con calificaciones humanas.** Con 32 preguntas reservadas, además,
@@ -278,7 +283,8 @@ tokens que devuelve cada llamada, y el tope limita lo que una corrida puede gast
   mezcla real de tráfico.
 - **El clasificador del repo** se entrenó con las etiquetas de dificultad del autor, no con
   dónde falla de verdad el modelo barato. `llm-router train --target cheap_fails` lo puede
-  reentrenar con una corrida de desarrollo.
+  reentrenar con una corrida de desarrollo. No se hizo: desarrollo tuvo un solo fallo del
+  barato, muy poco para aprender de eso.
 - **El panel** se abrió y revisó solo con corridas simuladas.
 - **Los precios cambian.** Están fechados en `src/llm_router/pricing.py` y se pueden
   reemplazar con `LLM_ROUTER_PRICES`.

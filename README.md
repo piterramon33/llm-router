@@ -188,15 +188,16 @@ golden set, references and judge prompt were not edited after seeing these resul
 **Held-out run (2027-01-02, run `20270101-235824-7ffb9c`).** The 32 questions never used
 for any decision, run once with the frozen configs. It cost **$0.453** against a $2 cap.
 
-| Policy | Pass | Partial | Judge score | Cost per question | Cost vs always-strong | Sent to strong |
-|---|---|---|---|---|---|---|
-| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95.3% | $0.00016 | 7% | 0% |
-| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98.4% | $0.00235 | 100% | 100% |
-| always-strong-low (Sonnet 5.6, low effort) | 31 / 32 | 1 | 98.4% | $0.00190 | 81% | 100% |
-| heuristic | 30 / 32 | 2 | 96.9% | $0.00119 | 51% | 47% |
-| classifier | 29 / 32 | 3 | 95.3% | $0.00079 | 33% | 22% |
-| cascade | 30 / 32 | 2 | 96.9% | $0.00062 | 26% | 12.5% |
+| Policy | Pass | Partial | Judge score | Cost per question | Cost vs always-strong | Latency p50 / p95 | Sent to strong |
+|---|---|---|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95.3% | $0.00016 | 7% | 1.8 s / 10.2 s | 0% |
+| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98.4% | $0.00235 | 100% | 2.4 s / 4.3 s | 100% |
+| always-strong-low (Sonnet 5.6, low effort) | 31 / 32 | 1 | 98.4% | $0.00190 | 81% | 2.2 s / 3.4 s | 100% |
+| heuristic | 30 / 32 | 2 | 96.9% | $0.00119 | 51% | 2.0 s / 10.2 s | 47% |
+| classifier | 29 / 32 | 3 | 95.3% | $0.00079 | 33% | 1.9 s / 10.2 s | 22% |
+| cascade | 30 / 32 | 2 | 96.9% | $0.00062 | 26% | 2.9 s / 11.3 s | 12.5% |
 
+Latency ran on 4 workers on a heavily loaded machine, so treat it as relative, not absolute.
 No answer was judged *fail*; every miss is a *partial*: a correct answer that left out a detail
 the reference asks for.
 
@@ -216,7 +217,9 @@ of the small gap at about a quarter of the cost. But the gap it closes is one or
 out of 32, so the honest reading is that routing buys little on this workload. What the project
 does show is how to measure that before building a router: keep always-cheap in the comparison,
 freeze the configs before the held-out run, and report the result even when the cheap baseline
-wins.
+wins. Latency is the one cost the cascade adds: its median is 2.9 s against 1.8 s for always-cheap,
+because escalated questions pay for two answers and a check. Haiku's slow tail (p95 about 10 s,
+against about 4 s for Sonnet) carries into every policy that uses it.
 
 ## Cost of one evaluation run
 
@@ -235,7 +238,7 @@ From `llm-router estimate --profile claude`, with prices checked on **2026-12-29
 | Dev | 48 | ~$1.34 (measured: $0.594) | $2.50 |
 | Held-out | 32 | ~$0.90 (measured: $0.453) | $2 |
 
-About 70% of it is the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
+In the measured runs, about two thirds of the cost (66–68%) was the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
 prompts are about 2.5K tokens. The estimate assumes ~300 output tokens per answer, ~250 per
 self-check and ~250 per judge call (thinking included, since it is billed as output): about
 double what the smoke test measured. The real cost is computed from the token usage each
@@ -257,8 +260,8 @@ call returns, and the cap limits what a run can actually spend.
 
 ## What is not verified
 
-- **No real model has been run.** The Anthropic client has been checked only with stubbed
-  responses, never against the live API.
+- **Real models were run three times only** (smoke, dev, held-out, 2027-01-01/02), on one
+  fictional handbook. Nothing here says how the tiers compare on other content.
 - **The OpenAI-compatible client** (Gemini, OpenRouter) is written and tested with stubs
   only. No profile in `config/models.toml` uses it yet.
 - **The judge has not been checked against human grades.** A 32-question held-out set also
@@ -267,7 +270,7 @@ call returns, and the cap limits what a run can actually spend.
   the handbook are fictional, so there is no real user data, and also no real traffic mix.
 - **The committed classifier** was trained on the author's difficulty labels, not on where
   the cheap model actually fails. `llm-router train --target cheap_fails` can refit it on
-  a dev run.
+  a dev run. That was not done: dev had a single cheap failure, too few to learn from.
 - **The dashboard** has been opened and checked only on simulated runs.
 - **Prices change.** They are dated in `src/llm_router/pricing.py` and can be overridden
   with `LLM_ROUTER_PRICES`.
