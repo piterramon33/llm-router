@@ -10,10 +10,12 @@ This is for an engineer deciding how to serve an LLM app. For each routing polic
 quality, cost per question, latency and the share of questions sent to each model, side by
 side with two reference points: *always cheap* and *always strong*.
 
-> **Status:** the whole pipeline is built and tested **offline, with a simulated client**.
-> No paid evaluation has been run yet, so this README has **no measured results for real
-> models**. The numbers below come from the simulation and are labelled that way. Real
-> results will replace them once a paid run is approved (cost estimate below).
+> **Status:** built, tested offline with a simulated client, and measured with real models
+> on 2027-01-01/02 (total paid spend $1.16: smoke $0.115, dev $0.594, held-out $0.453).
+> **Result:** on this handbook Haiku 5.5 alone passed 29 of 32 held-out questions, against 31
+> for always-Sonnet, at 7% of the cost. The best router, the cascade, passed 30 at 26% of the cost.
+> Routing buys little here; see [Measured (Claude)](#measured-claude-dev-and-held-out). The
+> simulated tables further down are labelled as simulated.
 
 ## The problem
 
@@ -143,7 +145,7 @@ questions are slower, because they pay for a draft, a check and a strong answer 
 That outcome follows mostly from the invented self-check accuracy. **Whether a real Haiku
 self-check is that good is exactly what the paid run has to measure.**
 
-### Measured (Claude): dev split, held-out not run yet
+### Measured (Claude): dev and held-out
 
 **Smoke test (2027-01-01).** 8 questions, 2 per type, to check the pipeline end to end. It cost
 **$0.115** against a $1 cap: 56 calls, all ok, no refusals, every answer from the model
@@ -183,9 +185,38 @@ one cheap failure in 48 there is nothing to tune against: any change would eithe
 alone or turn the routers into always-cheap. The policy configs are frozen unchanged, and the
 golden set, references and judge prompt were not edited after seeing these results.
 
-**Held-out (32 questions): not run yet.** It will be reported here as it comes out. Given dev,
-the likely result is "the cheap tier is enough for this handbook", which is itself the
-finding: measure always-cheap before building a router.
+**Held-out run (2027-01-02, run `20270101-235824-7ffb9c`).** The 32 questions never used
+for any decision, run once with the frozen configs. It cost **$0.453** against a $2 cap.
+
+| Policy | Pass | Partial | Judge score | Cost per question | Cost vs always-strong | Sent to strong |
+|---|---|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95.3% | $0.00016 | 7% | 0% |
+| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98.4% | $0.00235 | 100% | 100% |
+| always-strong-low (Sonnet 5.6, low effort) | 31 / 32 | 1 | 98.4% | $0.00190 | 81% | 100% |
+| heuristic | 30 / 32 | 2 | 96.9% | $0.00119 | 51% | 47% |
+| classifier | 29 / 32 | 3 | 95.3% | $0.00079 | 33% | 22% |
+| cascade | 30 / 32 | 2 | 96.9% | $0.00062 | 26% | 12.5% |
+
+No answer was judged *fail*; every miss is a *partial*: a correct answer that left out a detail
+the reference asks for.
+
+- **The gap between tiers is 2 questions out of 32.** Haiku's partials are `rf-15`, `rs-03` and
+  `rs-13`; Sonnet's only partial is `rs-03`, which every policy missed the same way.
+- **The cascade recovered one of the two** (`rf-15`, where Haiku's self-check escalated), at 26%
+  of the cost of always-strong. It also escalated `rf-16` and `rs-04`, which did not need it,
+  and `rs-03`, where escalating did not help. It kept `rs-13` on the cheap tier.
+- **The heuristic reached the same 30 / 32 at twice the cascade's cost** (51%), and the
+  classifier only matched always-cheap (29 / 32) while paying 33%.
+- **This is too small to rank the routers.** One question is 3 points here. Over all 80
+  questions (dev plus held-out), always-cheap passed 76 and always-strong 78.
+
+**Conclusion.** On this handbook, Haiku 5.5 alone answers almost everything, at about 5–7% of
+the cost of always using Sonnet 5.6. The cascade is the best router measured here: it closes part
+of the small gap at about a quarter of the cost. But the gap it closes is one or two questions
+out of 32, so the honest reading is that routing buys little on this workload. What the project
+does show is how to measure that before building a router: keep always-cheap in the comparison,
+freeze the configs before the held-out run, and report the result even when the cheap baseline
+wins.
 
 ## Cost of one evaluation run
 
@@ -202,7 +233,7 @@ From `llm-router estimate --profile claude`, with prices checked on **2026-12-29
 |---|---|---|---|
 | Smoke test (2 per type) | 8 | ~$0.23 (measured: $0.115) | $1 |
 | Dev | 48 | ~$1.34 (measured: $0.594) | $2.50 |
-| Held-out | 32 | ~$0.90 (~$0.48 at the dev run's measured rate) | $2 |
+| Held-out | 32 | ~$0.90 (measured: $0.453) | $2 |
 
 About 70% of it is the Opus judge. Haiku 5.5 is priced higher above 100K input tokens; these
 prompts are about 2.5K tokens. The estimate assumes ~300 output tokens per answer, ~250 per

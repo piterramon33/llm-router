@@ -10,11 +10,13 @@ Es para un ingeniero que decide cómo servir una aplicación con LLM. Para cada 
 ruteo informa calidad, costo por pregunta, latencia y qué parte de las preguntas va a cada
 modelo, al lado de dos puntos de referencia: *siempre el barato* y *siempre el fuerte*.
 
-> **Estado:** todo el circuito está construido y probado **sin conexión, con un cliente
-> simulado**. Todavía no se corrió ninguna evaluación paga, así que este README **no tiene
-> resultados medidos con modelos reales**. Los números de abajo salen de la simulación y
-> están marcados así. Se van a reemplazar por resultados reales cuando se apruebe una
-> corrida paga (más abajo está el costo estimado).
+> **Estado:** construido, probado sin conexión con un cliente simulado, y medido con modelos
+> reales el 2027-01-01/02 (gasto pago total US$1,16: prueba corta US$0,115, desarrollo
+> US$0,594, reservadas US$0,453). **Resultado:** con este manual Haiku 5.5 solo aprobó 29 de las
+> 32 preguntas reservadas, contra 31 de usar siempre Sonnet, al 7% del costo. El mejor ruteador,
+> la cascada, aprobó 30 al 26% del costo. Rutear aporta poco acá; ver
+> [Medidos (Claude)](#medidos-claude-desarrollo-y-reservadas). Las tablas simuladas más abajo
+> están marcadas como simuladas.
 
 ## El problema
 
@@ -148,7 +150,7 @@ detrás de otra. Ese resultado sale sobre todo de la precisión inventada de la 
 **Si una autorrevisión real de Haiku es así de buena es justamente lo que tiene que medir la
 corrida paga.**
 
-### Medidos (Claude): desarrollo hecho, reservadas todavía no
+### Medidos (Claude): desarrollo y reservadas
 
 **Prueba corta (2027-01-01).** 8 preguntas, 2 por tipo, para comprobar todo el circuito. Costó
 **US$0,115** con un tope de US$1: 56 llamadas, todas bien, sin rechazos, cada respuesta del
@@ -190,9 +192,40 @@ se adaptaría solo a `rf-05` o convertiría a los ruteadores en always-cheap. La
 de las políticas queda congelada sin cambios, y no se tocaron el set de preguntas, las
 referencias ni el prompt del juez después de ver estos resultados.
 
-**Reservadas (32 preguntas): todavía no.** Se publican acá tal como salgan. Según desarrollo,
-lo más probable es "el nivel barato alcanza para este manual", y eso ya es el hallazgo: medir
-`always-cheap` antes de construir un ruteador.
+**Corrida con las reservadas (2027-01-02, corrida `20270101-235824-7ffb9c`).** Las 32
+preguntas que no se usaron para ninguna decisión, corridas una sola vez con la configuración
+congelada. Costó **US$0,453** con un tope de US$2.
+
+| Política | Aprobadas | Parciales | Puntaje del juez | Costo por pregunta | Costo frente a always-strong | Enviadas al fuerte |
+|---|---|---|---|---|---|---|
+| always-cheap (Haiku 5.5) | 29 / 32 | 3 | 95,3% | US$0,00016 | 7% | 0% |
+| always-strong (Sonnet 5.6) | 31 / 32 | 1 | 98,4% | US$0,00235 | 100% | 100% |
+| always-strong-low (Sonnet 5.6, esfuerzo bajo) | 31 / 32 | 1 | 98,4% | US$0,00190 | 81% | 100% |
+| heuristic | 30 / 32 | 2 | 96,9% | US$0,00119 | 51% | 47% |
+| classifier | 29 / 32 | 3 | 95,3% | US$0,00079 | 33% | 22% |
+| cascade | 30 / 32 | 2 | 96,9% | US$0,00062 | 26% | 12,5% |
+
+Ninguna respuesta se juzgó *fallida*; todo lo que no aprobó es *parcial*: una respuesta correcta
+a la que le faltó un dato que pide la referencia.
+
+- **La diferencia entre niveles es de 2 preguntas sobre 32.** Los parciales de Haiku son
+  `rf-15`, `rs-03` y `rs-13`; el único parcial de Sonnet es `rs-03`, que todas las políticas
+  fallaron igual.
+- **La cascada recuperó una de las dos** (`rf-15`, donde la autorrevisión de Haiku escaló), al
+  26% del costo de always-strong. También escaló `rf-16` y `rs-04`, que no lo necesitaban, y
+  `rs-03`, donde escalar no ayudó. Dejó `rs-13` en el nivel barato.
+- **La heurística llegó al mismo 30 / 32 al doble del costo de la cascada** (51%), y el
+  clasificador solo igualó a always-cheap (29 / 32) pagando el 33%.
+- **Es muy poco para ordenar los ruteadores.** Una pregunta vale 3 puntos acá. Sobre las 80
+  preguntas (desarrollo más reservadas), always-cheap aprobó 76 y always-strong 78.
+
+**Conclusión.** Con este manual, Haiku 5.5 solo responde casi todo, a cerca del 5–7% del costo de
+usar siempre Sonnet 5.6. La cascada es el mejor ruteador medido: cierra parte de la pequeña
+diferencia a cerca de un cuarto del costo. Pero lo que cierra es una o dos preguntas de 32, así
+que la lectura honesta es que rutear aporta poco en esta carga. Lo que el proyecto sí muestra es
+cómo medirlo antes de construir un ruteador: mantener always-cheap en la comparación, congelar
+la configuración antes de la corrida con las reservadas, y publicar el resultado aunque gane la
+referencia barata.
 
 ## Costo de una corrida de evaluación
 
@@ -209,7 +242,7 @@ Según `llm-router estimate --profile claude`, con precios revisados el **2026-1
 |---|---|---|---|
 | Prueba corta (2 por tipo) | 8 | ~US$0,23 (medido: US$0,115) | US$1 |
 | Desarrollo | 48 | ~US$1,34 (medido: US$0,594) | US$2,50 |
-| Reservadas | 32 | ~US$0,90 (~US$0,48 al ritmo medido en desarrollo) | US$2 |
+| Reservadas | 32 | ~US$0,90 (medido: US$0,453) | US$2 |
 
 Cerca del 70% es el juez Opus. Haiku 5.5 cuesta más por encima de 100K tokens de entrada;
 estos pedidos rondan los 2.5K. El estimado supone unos 300 tokens de salida por respuesta, 250
